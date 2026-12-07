@@ -6,6 +6,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from pipeline.persona import STORE_PERSONA
+from pipeline.store_calendar import store_today
 from pipeline.tools import TOOL_SCHEMAS, run_tool
 from pipeline.utils import openai, openrouter
 
@@ -58,7 +59,8 @@ def reply_to_message(
     if create_client is None or not model:
         raise RuntimeError("Configure CHAT_PROVIDER e CHAT_MODEL.")
 
-    prompt = STORE_PERSONA
+    today = store_today().strftime("%d/%m/%Y")
+    prompt = f"{STORE_PERSONA}\nHoje em Campo Grande (MS) é {today} (DD/MM/AAAA)."
     if name:
         prompt += f"\nNome informado pelo cliente nesta conversa: {name}."
     prompt += (
@@ -77,6 +79,9 @@ def reply_to_message(
         "\nUse listar_catalogo para contagem, ordenação por preço e mais resultados. "
         "Use consultar_categorias_specs para descobrir categorias e valores de specs. "
         "Para promoções, consulte o preço promocional retornado e não acumule descontos."
+        " Use a data de hoje para distinguir campanhas futuras, vigentes e passadas. "
+        "Use o manual para consultar as regras gerais, mas só confirme datas, percentuais "
+        "específicos e preços de campanha que estejam registrados nas fontes consultadas."
         "\nPara rastreio, total ou pagamento, use consultar_detalhes_pedido. Se o cliente "
         "não informou o número, consulte consultar_meus_pedidos e peça para escolher "
         "quando houver mais de um pedido possível. Preserve os contatos mascarados "

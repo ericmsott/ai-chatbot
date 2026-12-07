@@ -7,7 +7,7 @@ from pipeline.product_embeddings import query
 def customer_orders(customer_id: str, pedido_id: str = "") -> dict:
     result = json.loads(query("""
         SELECT json_build_object(
-            'data_consulta', (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date,
+            'data_consulta', (CURRENT_TIMESTAMP AT TIME ZONE 'America/Campo_Grande')::date,
             'pedidos', coalesce((
                 SELECT json_agg(p ORDER BY p.order_date DESC NULLS LAST, p.order_id)
                 FROM (
