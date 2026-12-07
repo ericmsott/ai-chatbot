@@ -30,12 +30,76 @@
       letter-spacing: -0.06em;
     }
     p { margin: 1rem 0 0; color: #465c50; }
+    form { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
+    textarea, button { font: inherit; padding: 0.75rem; border-radius: 0.5rem; }
+    textarea { width: 100%; border: 1px solid #82998a; resize: vertical; }
+    button { justify-self: start; border: 0; background: #234b39; color: #fff; }
+    button:disabled { opacity: 0.65; }
+    #messages { overflow-wrap: anywhere; white-space: pre-wrap; }
   </style>
 </head>
 <body>
   <main>
     <h1>AI Chatbot</h1>
-    <p>O chatbot está em desenvolvimento.</p>
+    <p>Experimente o chat com respostas simuladas.</p>
+    <section id="messages" role="log" aria-label="Conversa"></section>
+    <form id="chat-form">
+      <label for="message">Mensagem</label>
+      <textarea id="message" name="message" rows="3" required></textarea>
+      <button type="submit">Enviar</button>
+    </form>
+    <p id="chat-status" role="status"></p>
   </main>
+  <script>
+    const form = document.querySelector("#chat-form");
+    const input = form.elements.message;
+    const button = form.querySelector("button");
+    const messages = document.querySelector("#messages");
+    const status = document.querySelector("#chat-status");
+
+    function appendMessage(author, message) {
+      const entry = document.createElement("p");
+      entry.textContent = `${author}: ${message}`;
+      messages.append(entry);
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (button.disabled) return;
+
+      const message = input.value.trim();
+      if (!message) {
+        status.textContent = "Digite uma mensagem.";
+        input.focus();
+        return;
+      }
+
+      button.disabled = true;
+      input.readOnly = true;
+      status.textContent = "Enviando…";
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+
+        if (!response.ok) throw new Error("Falha na requisição.");
+
+        const { reply } = await response.json();
+        appendMessage("Você", message);
+        appendMessage("Chatbot", reply);
+        form.reset();
+        status.textContent = "";
+      } catch {
+        status.textContent = "Não foi possível enviar a mensagem. Tente novamente.";
+      } finally {
+        input.readOnly = false;
+        button.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
 </body>
 </html>
