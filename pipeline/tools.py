@@ -1,0 +1,128 @@
+import json
+import re
+from pathlib import Path
+from subprocess import SubprocessError
+from typing import Annotated, Literal
+
+from openai import OpenAIError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from pipeline.catalog import active_promotions, catalog_options, find_product, list_catalog, search_products
+from pipeline.orders import customer_orders, customer_profile
+
+
+MANUAL_PATH = Path(__file__).resolve().parents[1] / "data" / "políticas_da_loja.md"
+SECTION = re.compile(r"(?m)^##\s+(\d+)\.\s+")
+
+
+class ToolArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class CatalogCategory(ToolArguments):
+    categoria: str = Field(
+        default="", max_length=80,
+        description="Nome exato ou ID: 1 Guitarras, 2 Baixos, 3 Baterias e Percussão, "
+        "4 Teclados e Pianos, 5 Violões, 6 Instrumentos de Sopro (Madeiras), "
+        "7 Instrumentos de Sopro (Metais), 8 Cordas Orquestrais, 9 Ukuleles.",
+    )
+
+
+class CatalogFilters(CatalogCategory):
+    preco_maximo: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    somente_em_estoque: bool = True
+    specs: dict[Annotated[str, Field(min_length=1, max_length=50)], str | int | bool] = Field(
+        default_factory=dict, max_length=10,
+        description="Todos os pares devem corresponder ao JSON de products.specs. "
+        "Exemplos: strings='nylon' ou 'steel', electronics='yes' ou 'no', keys=61, "
+        "color='Natural', top='Cedro', pieces=5, scale='650mm'. "
+        "Use as chaves do catálogo e envie aqui cada especificação obrigatória.",
+    )
+
+
+class ProductSearch(CatalogFilters):
+    consulta: str = Field(min_length=1, max_length=1000, description="Preferência semântica do cliente.")
+
+
+class CatalogListing(CatalogFilters):
+    ordem: Literal["menor_preco", "maior_preco", "nome"] = "nome"
+    pagina: int = Field(default=1, ge=1, le=1000)
+    por_pagina: int = Field(default=5, ge=1, le=10)
+
+
+class CatalogOptions(CatalogCategory):
+    especificacao: str = Field(
+        default="", max_length=50, description="Chave de specs opcional, como keys ou electronics.",
+    )
+
+
+class ProductLookup(ToolArguments):
+    nome_ou_id: str = Field(min_length=1, max_length=160)
+
+
+class PromotionLookup(CatalogCategory):
+    produto_id: str = Field(default="", max_length=80)
+    somente_em_estoque: bool = False
+
+
+class OrderDetails(ToolArguments):
+    pedido_id: str = Field(min_length=1, max_length=80, description="Número exato do pedido.")
+
+
+class ManualLookup(ToolArguments):
+    secao: int = Field(
+        ge=1, le=10,
+        description="1 Loja e endereço, 2 horários, 3 pagamentos, 4 trocas e devoluções, "
+        "5 frete e entrega, 6 promoções, 7 atendimento, 8 garantia, 9 privacidade, 10 disposições finais.",
+    )
+
+
+def read_manual(secao: int) -> str:
+    content = MANUAL_PATH.read_text(encoding="utf-8")
+    sections = list(SECTION.finditer(content))
+    for index, heading in enumerate(sections):
+        if int(heading[1]) == secao:
+            end = sections[index + 1].start() if index + 1 < len(sections) else len(content)
+            return content[heading.start():end].strip()
+    return ""
+
+
+TOOLS = {
+    "buscar_produtos": (ProductSearch, search_products, "Recomenda produtos reais por similaridade e filtros obrigatórios."),
+    "listar_catalogo": (CatalogListing, list_catalog, "Conta e lista produtos por filtros exatos, com ordem de preço ou nome e paginação."),
+    "consultar_categorias_specs": (CatalogOptions, catalog_options, "Lista categorias, estoque agregado e valores reais das especificações cadastradas."),
+    "consultar_produto": (ProductLookup, find_product, "Consulta preço, estoque e specs de um produto pelo nome, modelo ou ID."),
+    "consultar_promocoes": (PromotionLookup, active_promotions, "Cruza promoções ativas com produtos e retorna preço original, desconto e preço promocional."),
+    "consultar_manual": (ManualLookup, read_manual, "Consulta uma seção do manual da loja para informações e políticas."),
+    "consultar_meus_pedidos": (ToolArguments, customer_orders, "Lista os pedidos do cliente desta sessão, itens, status, data prevista e dias corridos restantes."),
+    "consultar_detalhes_pedido": (OrderDetails, customer_orders, "Consulta total, pagamento, rastreio e itens de um pedido específico desta sessão."),
+    "consultar_meu_cadastro": (ToolArguments, customer_profile, "Consulta nome, cidade, e-mail e telefone mascarados do cliente da sessão."),
+}
+SESSION_TOOLS = {"consultar_meus_pedidos", "consultar_detalhes_pedido", "consultar_meu_cadastro"}
+
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {
+        "name": name, "description": description, "parameters": arguments.model_json_schema(),
+    }}
+    for name, (arguments, _, description) in TOOLS.items()
+]
+
+
+def run_tool(name: str, arguments: str, *, customer_id: str = "") -> str:
+    if name not in TOOLS:
+        return json.dumps({"error": "Ferramenta desconhecida."})
+    schema, execute, _ = TOOLS[name]
+    try:
+        values = schema.model_validate_json(arguments)
+    except ValidationError:
+        return json.dumps({"error": "Argumentos inválidos. Confira o esquema da ferramenta."})
+    try:
+        if name in SESSION_TOOLS:
+            if not customer_id:
+                return json.dumps({"error": "Entre para consultar seus dados."})
+            result = execute(customer_id=customer_id, **values.model_dump())
+        else:
+            result = execute(**values.model_dump())
+        return json.dumps({"result": result}, ensure_ascii=False)
+    except (OpenAIError, OSError, SubprocessError, RuntimeError, ValueError):
+        return json.dumps({"error": "A fonte de dados está temporariamente indisponível."})
