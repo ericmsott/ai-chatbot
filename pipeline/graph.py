@@ -26,6 +26,7 @@ class ChatState(TypedDict, total=False):
     message: str
     reply: str
     customer_name: str
+    account_name: str
     history: list[ChatMessage]
 
 
@@ -72,7 +73,7 @@ def reply_to_message(message: str, history: list[ChatMessage], name: str) -> str
 
 def generate_reply(state: ChatState) -> ChatState:
     message = state["message"]
-    name = find_customer_name(message) or state.get("customer_name", "")
+    name = state.get("account_name") or find_customer_name(message) or state.get("customer_name", "")
     history = state.get("history", [])
     reply = reply_to_message(message, history, name)
     return {

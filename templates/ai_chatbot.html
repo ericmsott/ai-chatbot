@@ -3,77 +3,249 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Chatbot</title>
+  <meta name="theme-color" content="#183a30">
+  <title>Atendimento | Empório da Música</title>
   <style>
+    :root {
+      color-scheme: light;
+      --ink: #1e3027;
+      --muted: #53665b;
+      --forest: #183a30;
+      --forest-hover: #285344;
+      --paper: #fcfaf4;
+      --line: #dadfd5;
+      --lime: #d9e8a5;
+      font-family: "Trebuchet MS", system-ui, sans-serif;
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      min-height: 100vh;
+      min-height: 100svh;
       display: grid;
       place-items: center;
-      padding: 1.5rem;
-      background: #f2f5f0;
-      color: #182b23;
-      font-family: system-ui, sans-serif;
+      padding: clamp(1rem, 4vw, 3rem);
+      color: var(--ink);
+      background: radial-gradient(ellipse at 12% 8%, #e8edd9, transparent 52%), #f2f0e8;
     }
-    main {
-      width: min(100%, 42rem);
-      padding: clamp(2rem, 8vw, 5rem);
-      border: 1px solid #cbd8ce;
-      border-radius: 1.25rem;
+    h1, p, form { margin: 0; }
+    h1 { font-family: Georgia, serif; font-weight: 400; letter-spacing: -.055em; }
+    label { font-size: .875rem; font-weight: 700; }
+    input, textarea, button { font: inherit; }
+    input, textarea {
+      width: 100%;
+      padding: .85rem 1rem;
+      border: 1px solid #acb9ac;
+      border-radius: .75rem;
       background: #fff;
+      color: var(--ink);
     }
-    h1 {
-      margin: 0;
-      font-size: clamp(2.75rem, 9vw, 5rem);
-      line-height: 1.05;
-      letter-spacing: -0.06em;
+    :focus-visible { outline: 3px solid #63834a; outline-offset: 3px; }
+    button {
+      min-height: 2.75rem;
+      padding: .7rem 1rem;
+      border: 1px solid transparent;
+      border-radius: .75rem;
+      font-weight: 700;
+      cursor: pointer;
     }
-    p { margin: 1rem 0 0; color: #465c50; }
-    form { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
-    textarea, button { font: inherit; padding: 0.75rem; border-radius: 0.5rem; }
-    textarea { width: 100%; border: 1px solid #82998a; resize: vertical; }
-    button { justify-self: start; border: 0; background: #234b39; color: #fff; }
-    button:disabled { opacity: 0.65; }
-    #messages { overflow-wrap: anywhere; white-space: pre-wrap; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .primary { background: var(--forest); color: white; }
+    .primary:hover:not(:disabled) { background: var(--forest-hover); }
+    .secondary { background: transparent; color: var(--forest); border-color: var(--line); }
+    .secondary:hover:not(:disabled) { background: #edf0e7; }
+    .shell {
+      width: min(100%, 65rem);
+      border: 1px solid var(--line);
+      border-radius: 1.5rem;
+      background: var(--paper);
+      box-shadow: 0 24px 64px #2433261c;
+      overflow: hidden;
+    }
+    .login { display: grid; grid-template-columns: 1.05fr 1fr; min-height: 28rem; }
+    .brand {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 3rem;
+      position: relative;
+      isolation: isolate;
+      min-width: 0;
+      overflow: hidden;
+      padding: clamp(1.75rem, 5vw, 4rem);
+      color: #f9f7e8;
+      background: var(--forest);
+    }
+    .brand::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      width: 27rem;
+      aspect-ratio: 1;
+      right: -12rem;
+      bottom: -15rem;
+      border-radius: 50%;
+      background: repeating-radial-gradient(circle, #d9e8a563 0 1px, transparent 2px 13px);
+    }
+    .brand h1 { max-width: 10ch; font-size: clamp(3.25rem, 7vw, 6.25rem); line-height: .92; }
+    .brand p { color: var(--lime); font-size: .92rem; }
+    .login-panel { padding: clamp(1.75rem, 5vw, 4rem); align-self: center; }
+    .login-panel h2 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.25rem); letter-spacing: -.045em; }
+    .login-panel > p { margin: .7rem 0 1.5rem; color: var(--muted); line-height: 1.55; }
+    .login-panel form { display: grid; gap: .8rem; }
+    .error { color: #952f25; font-size: .9rem; }
+    .chat {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      min-height: 32rem;
+      height: min(49rem, calc(100svh - clamp(2rem, 8vw, 6rem)));
+    }
+    .chat-header {
+      padding: clamp(1rem, 3vw, 1.6rem) clamp(1rem, 4vw, 2.5rem);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      background: var(--forest);
+      color: #f9f7e8;
+    }
+    .chat-header h1 { font-size: clamp(1.7rem, 4vw, 2.75rem); line-height: 1; }
+    .chat-header p { margin-top: .35rem; color: #d4e2cb; font-size: .9rem; overflow-wrap: anywhere; }
+    .chat-header button { color: #f9f7e8; border-color: #80968a; }
+    .chat-header button:hover:not(:disabled) { background: var(--forest-hover); }
+    .conversation {
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+      min-height: 0;
+      overflow-y: auto;
+      padding: clamp(1rem, 4vw, 2.5rem);
+      scrollbar-gutter: stable;
+    }
+    .bubble { align-self: flex-start; max-width: min(88%, 36rem); min-width: 0; }
+    .bubble.user { align-self: flex-end; }
+    .bubble-label {
+      margin: 0 .25rem .35rem;
+      font-size: .78rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .user .bubble-label { text-align: right; }
+    .bubble-text {
+      padding: .85rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .25rem 1rem 1rem 1rem;
+      background: #fff;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .user .bubble-text { border-radius: 1rem .25rem 1rem 1rem; background: #e3edca; border-color: #d4e0b8; }
+    .composer { padding: 1rem clamp(1rem, 4vw, 2.5rem); border-top: 1px solid var(--line); }
+    .composer form { display: grid; gap: .55rem; }
+    .composer textarea { resize: vertical; min-height: 3rem; max-height: 11rem; }
+    .actions { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+    .status { margin-top: .5rem; min-height: 1.2em; color: var(--muted); font-size: .85rem; }
+    @media (max-width: 42rem) {
+      .login { grid-template-columns: 1fr; min-height: 0; }
+      .brand { gap: 1.4rem; }
+      .brand h1 { max-width: 100%; }
+      .chat { border-radius: 1rem; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>AI Chatbot</h1>
-    <p>Atendimento da Empório da Música.</p>
-    <section id="messages" role="log" aria-label="Conversa">
+{% if customer_name %}
+  <main class="shell chat">
+    <header class="chat-header">
+      <div>
+        <h1>Empório da Música</h1>
+        <p>Atendimento de {{ customer_name }}</p>
+      </div>
+      <form method="post" action="{{ url_for('logout') }}">
+        <button class="secondary" type="submit">Sair</button>
+      </form>
+    </header>
+    <section class="conversation" id="messages" role="log" aria-label="Conversa" tabindex="0">
+      <article class="bubble" id="welcome">
+        <p class="bubble-label">Empório da Música</p>
+        <p class="bubble-text">Oi, {{ customer_name.split()[0] }}! Tá procurando um instrumento ou precisa de ajuda com uma compra?</p>
+      </article>
       {% for entry in history %}
-        <p>{{ "Você" if entry.role == "user" else "Chatbot" }}: {{ entry.content }}</p>
+        <article class="bubble{% if entry.role == 'user' %} user{% endif %}">
+          <p class="bubble-label">{{ "Você" if entry.role == "user" else "Empório da Música" }}</p>
+          <p class="bubble-text">{{ entry.content }}</p>
+        </article>
       {% endfor %}
     </section>
-    <form id="chat-form">
-      <label for="message">Mensagem</label>
-      <textarea id="message" name="message" rows="3" required></textarea>
-      <div>
-        <button type="submit">Enviar</button>
-        <button id="new-chat" type="button">Nova conversa</button>
-      </div>
-    </form>
-    <p id="chat-status" role="status"></p>
+    <footer class="composer">
+      <form id="chat-form">
+        <label for="message">Mensagem</label>
+        <textarea id="message" name="message" rows="2" placeholder="Em que podemos ajudar?" required></textarea>
+        <div class="actions">
+          <button class="secondary" id="new-chat" type="button">Nova conversa</button>
+          <button class="primary" type="submit">Enviar</button>
+        </div>
+      </form>
+      <p class="status" id="chat-status" role="status"></p>
+    </footer>
   </main>
   <script>
     const form = document.querySelector("#chat-form");
     const input = form.elements.message;
-    const button = form.querySelector('button[type="submit"]');
+    const send = form.querySelector('button[type="submit"]');
     const newChat = document.querySelector("#new-chat");
     const messages = document.querySelector("#messages");
+    const welcome = document.querySelector("#welcome");
     const status = document.querySelector("#chat-status");
 
-    function appendMessage(author, message) {
-      const entry = document.createElement("p");
-      entry.textContent = `${author}: ${message}`;
-      messages.append(entry);
+    function setBusy(busy) {
+      send.disabled = busy;
+      newChat.disabled = busy;
+      input.readOnly = busy;
     }
+
+    function renderMessage(target, message) {
+      const parts = message.split(/\*\*([^*\n]+)\*\*/g);
+      target.replaceChildren();
+      parts.forEach((part, index) => {
+        if (index % 2 === 0) {
+          target.append(part);
+        } else {
+          const bold = document.createElement("strong");
+          bold.textContent = part;
+          target.append(bold);
+        }
+      });
+    }
+
+    function appendMessage(isUser, message) {
+      const entry = document.createElement("article");
+      entry.className = isUser ? "bubble user" : "bubble";
+      const label = document.createElement("p");
+      label.className = "bubble-label";
+      label.textContent = isUser ? "Você" : "Empório da Música";
+      const text = document.createElement("p");
+      text.className = "bubble-text";
+      renderMessage(text, message);
+      entry.append(label, text);
+      messages.append(entry);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    messages.querySelectorAll(".bubble-text").forEach((text) => {
+      renderMessage(text, text.textContent);
+    });
+    messages.scrollTop = messages.scrollHeight;
+
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      if (!event.repeat && !send.disabled) form.requestSubmit();
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (button.disabled) return;
+      if (send.disabled) return;
 
       const message = input.value.trim();
       if (!message) {
@@ -82,52 +254,71 @@
         return;
       }
 
-      button.disabled = true;
-      newChat.disabled = true;
-      input.readOnly = true;
-      status.textContent = "Enviando…";
-
+      setBusy(true);
+      status.textContent = "Preparando a resposta…";
       try {
-        const response = await fetch("/api/chat", {
+        const response = await fetch("{{ url_for('chat') }}", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message }),
         });
-
+        if (response.status === 401) {
+          location.reload();
+          return;
+        }
         if (!response.ok) throw new Error("Falha na requisição.");
 
         const { reply } = await response.json();
-        appendMessage("Você", message);
-        appendMessage("Chatbot", reply);
+        appendMessage(true, message);
+        appendMessage(false, reply);
         form.reset();
         status.textContent = "";
       } catch {
         status.textContent = "Não foi possível enviar a mensagem. Tente novamente.";
       } finally {
-        input.readOnly = false;
-        button.disabled = false;
-        newChat.disabled = false;
+        setBusy(false);
         input.focus();
       }
     });
 
     newChat.addEventListener("click", async () => {
-      button.disabled = true;
-      newChat.disabled = true;
+      setBusy(true);
       try {
-        const response = await fetch("/api/chat/reset", { method: "POST" });
+        const response = await fetch("{{ url_for('reset_chat') }}", { method: "POST" });
+        if (response.status === 401) {
+          location.reload();
+          return;
+        }
         if (!response.ok) throw new Error("Falha ao iniciar conversa.");
-        messages.replaceChildren();
+        messages.replaceChildren(welcome);
         form.reset();
         status.textContent = "Nova conversa iniciada.";
       } catch {
         status.textContent = "Não foi possível iniciar outra conversa.";
       } finally {
-        button.disabled = false;
-        newChat.disabled = false;
+        setBusy(false);
         input.focus();
       }
     });
   </script>
+{% else %}
+  <main class="shell login">
+    <header class="brand">
+      <h1>Empório da Música</h1>
+      <p>Sua música começa aqui.</p>
+    </header>
+    <section class="login-panel" aria-labelledby="login-heading">
+      <h2 id="login-heading">Atendimento ao cliente</h2>
+      <p>Entre com seu e-mail cadastrado para conversar com a gente.</p>
+      <form method="post" action="{{ url_for('login') }}">
+        <label for="email">E-mail</label>
+        <input id="email" name="email" type="email" autocomplete="email" required value="{{ email }}"
+          {% if error %}aria-invalid="true" aria-describedby="login-error"{% endif %}>
+        {% if error %}<p class="error" id="login-error" role="alert">{{ error }}</p>{% endif %}
+        <button class="primary" type="submit">Entrar no chat</button>
+      </form>
+    </section>
+  </main>
+{% endif %}
 </body>
 </html>
