@@ -1,0 +1,48 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      FLASK_RUN_HOST: 0.0.0.0
+      FLASK_RUN_PORT: "5000"
+      HF_HOME: /model-cache
+    ports:
+      - "127.0.0.1:${FLASK_RUN_PORT:-5000}:5000"
+    volumes:
+      - ./data:/app/data
+      - model_cache:/model-cache
+    depends_on:
+      import-csv:
+        condition: service_completed_successfully
+
+  db:
+    image: pgvector/pgvector:pg17
+    environment: &postgres-environment
+      POSTGRES_DB: "${POSTGRES_DB:-ai_chatbot}"
+      POSTGRES_USER: "${POSTGRES_USER:-ai_chatbot}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./data:/imports:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  import-csv:
+    image: pgvector/pgvector:pg17
+    entrypoint: ["bash", "/import-csv.sh"]
+    environment:
+      <<: *postgres-environment
+      PGHOST: db
+    volumes:
+      - ./data:/imports:ro
+      - ./docker/postgres/import-csv.sh:/import-csv.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  model_cache:
