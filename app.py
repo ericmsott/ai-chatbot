@@ -1,4 +1,7 @@
 from flask import Flask, render_template, request
+from openai import OpenAIError
+
+from pipeline.graph import graph
 
 app = Flask(__name__)
 
@@ -16,4 +19,10 @@ def chat():
     if not isinstance(message, str) or not message.strip():
         return {"error": "Digite uma mensagem."}, 400
 
-    return {"reply": f"Recebi sua mensagem: {message.strip()}"}
+    try:
+        result = graph.invoke({"message": message.strip()})
+    except (OpenAIError, RuntimeError) as error:
+        app.logger.warning("Falha ao gerar resposta do chat: %s", type(error).__name__)
+        return {"error": "O chat está temporariamente indisponível."}, 503
+
+    return {"reply": result["reply"]}
