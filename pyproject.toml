@@ -2,4 +2,8 @@
 name = "ai-chatbot"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["flask>=3.1,<4"]
+dependencies = [
+    "flask>=3.1,<4",
+    "langgraph>=1,<2",
+    "openai>=2,<3",
+]
