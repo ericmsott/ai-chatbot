@@ -3,16 +3,19 @@ import re
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Annotated, Literal
+from unicodedata import normalize
 
 from openai import OpenAIError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pipeline.catalog import active_promotions, catalog_options, find_product, list_catalog, search_products
 from pipeline.orders import customer_orders, customer_profile
+from pipeline.store_calendar import black_friday, store_today
 
 
 MANUAL_PATH = Path(__file__).resolve().parents[1] / "data" / "políticas_da_loja.md"
 SECTION = re.compile(r"(?m)^##\s+(\d+)\.\s+")
+CAMPAIGN_LINE = re.compile(r"(?m)^-\s+([^:(\n]+)(?:\s*\(([^)\n]+)\))?\s*:\s*(.+)$")
 
 
 class ToolArguments(BaseModel):
@@ -77,6 +80,17 @@ class ManualLookup(ToolArguments):
     )
 
 
+class CampaignLookup(ToolArguments):
+    campanha: str = Field(
+        min_length=1, max_length=100,
+        description="Nome da campanha, como Black Friday, Aniversário da Loja ou Semana do Músico.",
+    )
+    ano: int | None = Field(
+        default=None, ge=1900, le=9998,
+        description="Ano solicitado. Se houver uma data de calendário calculável, o padrão é o ano atual.",
+    )
+
+
 def read_manual(secao: int) -> str:
     content = MANUAL_PATH.read_text(encoding="utf-8")
     sections = list(SECTION.finditer(content))
@@ -87,6 +101,43 @@ def read_manual(secao: int) -> str:
     return ""
 
 
+def campaign_key(name: str) -> str:
+    normalized = normalize("NFKD", name.casefold()).encode("ascii", "ignore").decode("ascii")
+    return " ".join(normalized.replace("-", " ").replace("_", " ").split())
+
+
+def campaign_details(campanha: str, ano: int | None) -> dict:
+    key = campaign_key(campanha)
+    try:
+        manual = read_manual(6)
+    except FileNotFoundError:
+        manual = ""
+    campaigns = {
+        campaign_key(title): {"nome": title.strip(), "periodo_no_manual": period or None, "politica": policy}
+        for title, period, policy in CAMPAIGN_LINE.findall(manual)
+    }
+    calendar_rules = {"black friday": black_friday}
+    rule = calendar_rules.get(key)
+    calendar = None
+    if rule:
+        today = store_today()
+        edition = rule(today.year if ano is None else ano)
+        next_year = today.year + int(rule(today.year) < today)
+        calendar = {
+            "hoje": today.isoformat(),
+            "data_da_edicao": edition.isoformat(),
+            "data_da_proxima_edicao": rule(next_year).isoformat(),
+        }
+
+    return {
+        "campanha_no_manual": campaigns.get(key),
+        "calendario": calendar,
+        "campanhas_no_manual": [item["nome"] for item in campaigns.values()],
+        "escopo": "A data de calendário não confirma a vigência da oferta. "
+        "Preços por produto exigem confirmação no catálogo.",
+    }
+
+
 TOOLS = {
     "buscar_produtos": (ProductSearch, search_products, "Recomenda produtos reais por similaridade e filtros obrigatórios."),
     "listar_catalogo": (CatalogListing, list_catalog, "Conta e lista produtos por filtros exatos, com ordem de preço ou nome e paginação."),
@@ -94,6 +145,7 @@ TOOLS = {
     "consultar_produto": (ProductLookup, find_product, "Consulta preço, estoque e specs de um produto pelo nome, modelo ou ID."),
     "consultar_promocoes": (PromotionLookup, active_promotions, "Cruza promoções ativas com produtos e retorna preço original, desconto e preço promocional."),
     "consultar_manual": (ManualLookup, read_manual, "Consulta uma seção do manual da loja para informações e políticas."),
+    "consultar_campanha": (CampaignLookup, campaign_details, "Consulta datas de calendário, quando calculáveis, e regras do manual para campanhas sazonais como Black Friday, Aniversário da Loja e Semana do Músico."),
     "consultar_meus_pedidos": (ToolArguments, customer_orders, "Lista os pedidos do cliente desta sessão, itens, status, data prevista e dias corridos restantes."),
     "consultar_detalhes_pedido": (OrderDetails, customer_orders, "Consulta total, pagamento, rastreio e itens de um pedido específico desta sessão."),
     "consultar_meu_cadastro": (ToolArguments, customer_profile, "Consulta nome, cidade, e-mail e telefone mascarados do cliente da sessão."),
