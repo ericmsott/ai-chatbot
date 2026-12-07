@@ -7,3 +7,6 @@ dependencies = [
     "langgraph>=1,<2",
     "openai>=2,<3",
 ]
+
+[project.optional-dependencies]
+documents = ["docling-slim[convert-core,format-pdf,models-local]>=2.156,<3"]
