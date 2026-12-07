@@ -42,18 +42,26 @@
   <main>
     <h1>AI Chatbot</h1>
     <p>Atendimento da Empório da Música.</p>
-    <section id="messages" role="log" aria-label="Conversa"></section>
+    <section id="messages" role="log" aria-label="Conversa">
+      {% for entry in history %}
+        <p>{{ "Você" if entry.role == "user" else "Chatbot" }}: {{ entry.content }}</p>
+      {% endfor %}
+    </section>
     <form id="chat-form">
       <label for="message">Mensagem</label>
       <textarea id="message" name="message" rows="3" required></textarea>
-      <button type="submit">Enviar</button>
+      <div>
+        <button type="submit">Enviar</button>
+        <button id="new-chat" type="button">Nova conversa</button>
+      </div>
     </form>
     <p id="chat-status" role="status"></p>
   </main>
   <script>
     const form = document.querySelector("#chat-form");
     const input = form.elements.message;
-    const button = form.querySelector("button");
+    const button = form.querySelector('button[type="submit"]');
+    const newChat = document.querySelector("#new-chat");
     const messages = document.querySelector("#messages");
     const status = document.querySelector("#chat-status");
 
@@ -75,6 +83,7 @@
       }
 
       button.disabled = true;
+      newChat.disabled = true;
       input.readOnly = true;
       status.textContent = "Enviando…";
 
@@ -97,6 +106,25 @@
       } finally {
         input.readOnly = false;
         button.disabled = false;
+        newChat.disabled = false;
+        input.focus();
+      }
+    });
+
+    newChat.addEventListener("click", async () => {
+      button.disabled = true;
+      newChat.disabled = true;
+      try {
+        const response = await fetch("/api/chat/reset", { method: "POST" });
+        if (!response.ok) throw new Error("Falha ao iniciar conversa.");
+        messages.replaceChildren();
+        form.reset();
+        status.textContent = "Nova conversa iniciada.";
+      } catch {
+        status.textContent = "Não foi possível iniciar outra conversa.";
+      } finally {
+        button.disabled = false;
+        newChat.disabled = false;
         input.focus();
       }
     });
