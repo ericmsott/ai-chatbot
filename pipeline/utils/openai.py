@@ -2,5 +2,5 @@ from openai import OpenAI
 
 
 def create_client() -> OpenAI:
-    """Cria um cliente que lê OPENAI_API_KEY do ambiente."""
+    """Create a client that reads OPENAI_API_KEY from the environment."""
     return OpenAI()

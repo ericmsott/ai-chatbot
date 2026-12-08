@@ -123,7 +123,7 @@ def migrate(cache_path: Path = CACHE_PATH) -> int:
             ]
 
             payload = base64.b64encode(json.dumps(updates).encode()).decode("ascii")
-            # Base64 contém apenas caracteres seguros para um literal SQL.
+            # Base64 uses only characters that are safe inside a SQL string literal.
             query(f"""
                 UPDATE public.products AS product
                 SET description_embedding = batch.embedding::vector,

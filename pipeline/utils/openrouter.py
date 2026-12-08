@@ -4,7 +4,7 @@ from openai import OpenAI
 
 
 def create_client() -> OpenAI:
-    """Cria um cliente compatível com a API Chat Completions do OpenRouter."""
+    """Create a client that uses the OpenRouter Chat Completions API."""
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         raise RuntimeError("Defina OPENROUTER_API_KEY no ambiente.")
