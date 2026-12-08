@@ -1,7 +1,9 @@
 import csv
+import json
 import os
 from pathlib import Path
 from secrets import token_hex
+from subprocess import SubprocessError
 from typing import TypedDict
 from uuid import uuid4
 
@@ -9,6 +11,7 @@ from flask import Flask, redirect, render_template, request, session, url_for
 from openai import OpenAIError
 
 from pipeline.graph import graph
+from pipeline.product_embeddings import query
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY") or token_hex(32)
@@ -21,16 +24,36 @@ class Customer(TypedDict):
 
 
 def load_customers() -> dict[str, Customer]:
+    if os.getenv("PGHOST"):
+        rows = json.loads(query("""
+            SELECT coalesce(json_agg(customer ORDER BY
+                CASE WHEN pg_input_is_valid(customer_id, 'integer')
+                     THEN customer_id::integer END, customer_id, email
+            ), '[]'::json)
+            FROM (SELECT customer_id, name, email FROM public.customers) AS customer;
+        """))
+    else:
+        rows = []
+        for source in sorted(DATA_DIR.glob("* - customers.csv")):
+            with source.open(encoding="utf-8-sig", newline="") as file:
+                rows.extend(csv.DictReader(file))
+
     customers = {}
-    for source in sorted(DATA_DIR.glob("* - customers.csv")):
-        with source.open(encoding="utf-8-sig", newline="") as file:
-            for row in csv.DictReader(file):
-                email = (row.get("email") or "").strip().casefold()
-                name = (row.get("name") or "").strip()
-                customer_id = (row.get("customer_id") or "").strip()
-                if email and name and customer_id:
-                    customers.setdefault(email, {"id": customer_id, "name": name})
+    for row in rows:
+        email = (row.get("email") or "").strip().casefold()
+        name = (row.get("name") or "").strip()
+        customer_id = (row.get("customer_id") or "").strip()
+        if email and name and customer_id:
+            customers.setdefault(email, {"id": customer_id, "name": name})
     return customers
+
+
+def login_customers() -> dict[str, Customer]:
+    try:
+        return load_customers()
+    except (OSError, SubprocessError, ValueError) as error:
+        app.logger.warning("Cadastro indisponível: %s", type(error).__name__)
+        return {}
 
 
 def clear_conversation() -> None:
@@ -43,7 +66,9 @@ def clear_conversation() -> None:
 def landing_page():
     name = session.get("customer_name")
     if not name or not session.get("customer_id"):
-        return render_template("ai_chatbot.html", email=next(iter(load_customers()), ""))
+        emails = list(login_customers())
+        error = None if emails else "O cadastro está indisponível."
+        return render_template("ai_chatbot.html", customer_emails=emails, error=error)
 
     thread_id = session.setdefault("chat_thread_id", uuid4().hex)
     state = graph.get_state({"configurable": {"thread_id": thread_id}})
@@ -55,15 +80,15 @@ def landing_page():
 @app.post("/login")
 def login():
     email = request.form.get("email", "").strip().casefold()
-    customers = load_customers()
+    customers = login_customers()
     if not customers:
         return render_template(
-            "ai_chatbot.html", email=email, error="O cadastro está indisponível.",
+            "ai_chatbot.html", customer_emails=[], error="O cadastro está indisponível.",
         ), 503
     customer = customers.get(email)
     if not customer:
         return render_template(
-            "ai_chatbot.html", email=email, error="Use um e-mail cadastrado para entrar.",
+            "ai_chatbot.html", customer_emails=list(customers), error="Selecione um e-mail cadastrado.",
         ), 400
 
     clear_conversation()

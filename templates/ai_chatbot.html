@@ -30,8 +30,8 @@
     h1, p, form { margin: 0; }
     h1 { font-family: Georgia, serif; font-weight: 400; letter-spacing: -.055em; }
     label { font-size: .875rem; font-weight: 700; }
-    input, textarea, button { font: inherit; }
-    input, textarea {
+    select, textarea, button { font: inherit; }
+    select, textarea {
       width: 100%;
       padding: .85rem 1rem;
       border: 1px solid #acb9ac;
@@ -309,13 +309,19 @@
     </header>
     <section class="login-panel" aria-labelledby="login-heading">
       <h2 id="login-heading">Atendimento ao cliente</h2>
-      <p>Entre com seu e-mail cadastrado para conversar com a gente.</p>
+      <p>Selecione seu e-mail cadastrado para conversar com a gente.</p>
       <form method="post" action="{{ url_for('login') }}">
         <label for="email">E-mail</label>
-        <input id="email" name="email" type="email" autocomplete="email" required value="{{ email }}"
-          {% if error %}aria-invalid="true" aria-describedby="login-error"{% endif %}>
+        <select id="email" name="email" required {% if not customer_emails %}disabled{% endif %}
+          {% if error %}aria-describedby="login-error"{% endif %}>
+          {% for email in customer_emails %}
+            <option value="{{ email }}">{{ email }}</option>
+          {% else %}
+            <option value="">Nenhum e-mail disponível</option>
+          {% endfor %}
+        </select>
         {% if error %}<p class="error" id="login-error" role="alert">{{ error }}</p>{% endif %}
-        <button class="primary" type="submit">Entrar no chat</button>
+        <button class="primary" type="submit" {% if not customer_emails %}disabled{% endif %}>Entrar no chat</button>
       </form>
     </section>
   </main>

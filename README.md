@@ -46,7 +46,7 @@ docker compose up -d --build
 docker compose logs -f app
 ```
 
-Use `sudo docker compose` se sua instalação exige acesso administrativo ao Docker. Quando o Flask estiver rodando, abra [http://localhost:5000](http://localhost:5000), ou a porta definida em `FLASK_RUN_PORT`, e entre com o e-mail de exemplo preenchido na página.
+Use `sudo docker compose` se sua instalação exige acesso administrativo ao Docker. Quando o Flask estiver rodando, abra [http://localhost:5000](http://localhost:5000), ou a porta definida em `FLASK_RUN_PORT`, e selecione um e-mail de teste. No Docker, o cadastro vem da tabela `customers` do PostgreSQL. Na demo local sem banco, a lista vem do CSV.
 
 Na inicialização, o Compose sobe o PostgreSQL com pgvector e importa os CSVs em tabelas ainda inexistentes. Em seguida, o contêiner do app carrega ou gera os embeddings, converte o PDF em `data/políticas_da_loja.md` e só então inicia o Flask. O primeiro build e a primeira conversão podem demorar. O contêiner usa PyTorch para CPU, e o cache dos modelos do Docling fica em um volume. Os vetores também ficam em `data/embeddings_cache`, para serem reaproveitados se o banco for recriado.
 
