@@ -6,12 +6,12 @@ Assistente de atendimento em português brasileiro. A interface web permite entr
 
 ### Pré-requisitos
 
-- Docker Engine e Docker Compose v2. No Debian 13, os pacotes da distribuição são `docker.io`, `docker-compose` e `docker-buildx`.
+- Docker Engine e Docker Compose.
 - Uma chave do OpenRouter com acesso ao modelo de chat e ao modelo de embeddings.
 - Acesso à internet para baixar as imagens, os pacotes Python e os modelos do Docling, e para chamar a API do OpenRouter.
 - O PDF e os seis CSVs originais em `data/`. A pasta é ignorada pelo Git e precisa ser preenchida localmente.
 
-Use `data/políticas_da_loja.pdf` com acento no nome. Os CSVs devem seguir o padrão `<prefixo> - <tabela>.csv`, com os nomes de tabela `categories`, `customers`, `order_items`, `orders`, `products` e `promotions`.
+  > Use `data/políticas_da_loja.pdf` com acento no nome. Os CSVs devem seguir o padrão `<prefixo> - <tabela>.csv`, com os nomes de tabela `categories`, `customers`, `order_items`, `orders`, `products` e `promotions`.
 
 ### Variáveis de ambiente
 
@@ -33,9 +33,18 @@ PRODUCT_EMBEDDING_MODEL=baai/bge-m3
 
 - `FLASK_SECRET_KEY` assina a sessão do navegador. Sem ela, o Flask gera uma chave a cada inicialização.
 - `CHAT_PROVIDER=openai` também é aceito. Nesse caso, informe um modelo OpenAI compatível com chamadas de ferramentas e saída JSON em `CHAT_MODEL`, além de `OPENAI_API_KEY`. A geração dos embeddings do catálogo continua usando o OpenRouter.
-- `PRODUCT_EMBEDDING_MODEL` é opcional. O padrão é `baai/bge-m3`. A coluna atual exige 1.024 dimensões.
+- `PRODUCT_EMBEDDING_MODEL` é opcional. O padrão é `baai/bge-m3`. A coluna atual exige um modelo de embedding com vetores de 1.024 dimensões.
 - `CHAT_PROVIDER=simulated` serve para testar a interface local. Ele apenas repete a mensagem e dispensa a chave de chat. O Compose ainda executa a etapa de embeddings e precisa da chave do OpenRouter se houver vetores pendentes.
 - Se o volume do PostgreSQL já existir, mantenha as credenciais usadas na primeira inicialização ou altere a senha no próprio banco.
+
+Alternativamente você pode utilizar um modelo de texto pela OpenAI
+
+```
+CHAT_PROVIDER=openai
+CHAT_MODEL=gpt-5-mini
+OPENAI_API_KEY=cole-sua-chave-da-openai-aqui
+```
+
 
 ### Subir o projeto
 
