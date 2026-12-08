@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pipeline.catalog import active_promotions, catalog_options, find_product, list_catalog, search_products
 from pipeline.orders import customer_orders, customer_profile
+from pipeline.shopping import SelectedProduct, simulate_purchase
 from pipeline.store_calendar import black_friday, store_today
 
 
@@ -75,9 +76,21 @@ class OrderDetails(ToolArguments):
 class ManualLookup(ToolArguments):
     secao: int = Field(
         ge=1, le=10,
-        description="1 Loja e endereço, 2 horários, 3 pagamentos, 4 trocas e devoluções, "
+        description="1 Loja e endereço, 2 horários, 3 pagamentos, 4 trocas, devoluções e reembolso, "
         "5 frete e entrega, 6 promoções, 7 atendimento, 8 garantia, 9 privacidade, 10 disposições finais.",
     )
+
+
+class PurchaseQuote(ToolArguments):
+    produto_ids: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(
+        default_factory=list, max_length=5,
+        description="IDs exatos do catálogo. Deixe vazio para os produtos já apresentados na conversa.",
+    )
+    selecao: Literal["todos", "mais_barato"] = "todos"
+    regiao: Literal["", "metropolitana", "outra"] = Field(
+        default="", description="Informe metropolitana para entrega na região metropolitana de Campo Grande.",
+    )
+    pix: bool = Field(default=False, description="Marque se o cliente pediu desconto no Pix.")
 
 
 class CampaignLookup(ToolArguments):
@@ -144,6 +157,7 @@ TOOLS = {
     "consultar_categorias_specs": (CatalogOptions, catalog_options, "Lista categorias, estoque agregado e valores reais das especificações cadastradas."),
     "consultar_produto": (ProductLookup, find_product, "Consulta preço, estoque e specs de um produto pelo nome, modelo ou ID."),
     "consultar_promocoes": (PromotionLookup, active_promotions, "Cruza promoções ativas com produtos e retorna preço original, desconto e preço promocional."),
+    "simular_compra": (PurchaseQuote, simulate_purchase, "Revalida produtos e ofertas da seleção da conversa e calcula o total, o frete e o Pix. Use para orçamento, compra conjunta e opção mais barata."),
     "consultar_manual": (ManualLookup, read_manual, "Consulta uma seção do manual da loja para informações e políticas."),
     "consultar_campanha": (CampaignLookup, campaign_details, "Consulta datas de calendário, quando calculáveis, e regras do manual para campanhas sazonais como Black Friday, Aniversário da Loja e Semana do Músico."),
     "consultar_meus_pedidos": (ToolArguments, customer_orders, "Lista os pedidos do cliente desta sessão, itens, status, data prevista e dias corridos restantes."),
@@ -160,7 +174,9 @@ TOOL_SCHEMAS = [
 ]
 
 
-def run_tool(name: str, arguments: str, *, customer_id: str = "") -> str:
+def run_tool(
+    name: str, arguments: str, *, customer_id: str = "", selected: list[SelectedProduct] | None = None,
+) -> str:
     if name not in TOOLS:
         return json.dumps({"error": "Ferramenta desconhecida."})
     schema, execute, _ = TOOLS[name]
@@ -173,6 +189,11 @@ def run_tool(name: str, arguments: str, *, customer_id: str = "") -> str:
             if not customer_id:
                 return json.dumps({"error": "Entre para consultar seus dados."})
             result = execute(customer_id=customer_id, **values.model_dump())
+        elif name == "simular_compra":
+            result = execute(
+                **values.model_dump(), selected=selected or [],
+                shipping_manual=read_manual(5), promotion_manual=read_manual(6),
+            )
         else:
             result = execute(**values.model_dump())
         return json.dumps({"result": result}, ensure_ascii=False)

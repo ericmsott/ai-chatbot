@@ -7,6 +7,8 @@ from typing import Literal, TypedDict
 from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from pipeline.shopping import search_text
+
 
 FALLBACK = "Não consegui confirmar essa informação nas fontes da loja."
 OUT_OF_SCOPE = "Posso ajudar com instrumentos, compras e políticas da Empório da Música."
@@ -34,6 +36,9 @@ Para uma soma de valores em reais ou subtração entre valores em reais, escreva
 ("soma" ou "subtracao") e "parcelas": objetos com "valor" decimal e "fonte" (ID).
 Cada parcela deve aparecer na fonte indicada e o resultado será inserido pelo código.
 Para um valor já informado pela ferramenta, cite a fonte e use o próprio valor.
+Quando houver evidência de simular_compra, o código exibirá o orçamento.
+Revise apenas informações complementares, como materiais da ficha. Nesse caso
+use "trechos": [] se a pergunta só pedir informações já incluídas no orçamento.
 
 Se não houver evidência para um ponto, omita o ponto e use "informacao_pendente": true
 quando isso deixar parte relevante da pergunta sem resposta. Se faltar um dado que
@@ -96,6 +101,7 @@ def render_review(review: Review, evidence: list[Evidence]) -> str:
         return OUT_OF_SCOPE
 
     sources = {entry["id"]: entry["data"]["result"] for entry in evidence}
+    has_quote = any(entry["source"] == "simular_compra" for entry in evidence)
     paragraphs = []
     incomplete = review.informacao_pendente
     for excerpt in review.trechos:
@@ -104,6 +110,8 @@ def render_review(review: Review, evidence: list[Evidence]) -> str:
             continue
         text = excerpt.texto
         calculation = excerpt.calculo
+        if has_quote and (calculation or CURRENCY.search(text) or re.search(r"\b\d+[.,]\d{2}\b", text)):
+            continue
         if calculation:
             if text.count(PLACEHOLDER) != 1 or any(
                 part.fonte not in excerpt.fontes
@@ -129,9 +137,31 @@ def render_review(review: Review, evidence: list[Evidence]) -> str:
     return "\n\n".join(paragraphs) or FALLBACK
 
 
+def refund_and_return_freight(message: str, evidence: list[Evidence]) -> str | None:
+    intent = search_text(message)
+    if not re.fullmatch(
+        r"quem paga o frete de (?:volta|devolucao) e qual (?:e )?o prazo do reembolso",
+        intent,
+    ):
+        return None
+    for entry in evidence:
+        manual = entry["data"]["result"]
+        if entry["source"] != "consultar_manual" or not manual.startswith("## 4."):
+            continue
+        withdrawal = manual.split("### 4.2", 1)[0]
+        freight = re.search(r"(?m)^- (O frete de devolução [^\n]+)", withdrawal)
+        refund = re.search(r"(?m)^- (O reembolso [^\n]+)", withdrawal)
+        if freight and refund:
+            return f"{freight[1]}\n\n{refund[1]}"
+    return None
+
+
 def verify_reply(
     client: OpenAI, model: str, message: str, draft: str, evidence: list[Evidence],
 ) -> str:
+    policy = refund_and_return_freight(message, evidence)
+    if policy is not None:
+        return policy
     try:
         result = client.chat.completions.create(
             model=model,
