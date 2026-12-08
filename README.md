@@ -1,0 +1,110 @@
+# AI Chatbot · Empório da Música
+
+Assistente de atendimento em português brasileiro. A interface web permite entrar com um e-mail do cadastro de teste e conversar sobre instrumentos, estoque, preços, promoções, políticas da loja e os pedidos vinculados à sessão.
+
+## Como rodar
+
+### Pré-requisitos
+
+- Docker Engine e Docker Compose v2. No Debian 13, os pacotes da distribuição são `docker.io`, `docker-compose` e `docker-buildx`.
+- Uma chave do OpenRouter com acesso ao modelo de chat e ao modelo de embeddings.
+- Acesso à internet para baixar as imagens, os pacotes Python e os modelos do Docling, e para chamar a API do OpenRouter.
+- O PDF e os seis CSVs originais em `data/`. A pasta é ignorada pelo Git e precisa ser preenchida localmente.
+
+Use `data/políticas_da_loja.pdf` com acento no nome. Os CSVs devem seguir o padrão `<prefixo> - <tabela>.csv`, com os nomes de tabela `categories`, `customers`, `order_items`, `orders`, `products` e `promotions`.
+
+### Variáveis de ambiente
+
+Crie um arquivo `.env` na raiz com esta configuração e substitua os valores de exemplo:
+
+```dotenv
+FLASK_RUN_PORT=5000
+FLASK_SECRET_KEY=troque-por-um-segredo-longo-e-aleatorio
+
+POSTGRES_DB=ai_chatbot
+POSTGRES_USER=ai_chatbot
+POSTGRES_PASSWORD=troque-por-uma-senha-forte
+
+CHAT_PROVIDER=openrouter
+CHAT_MODEL=qwen/qwen4-35b-a3b
+OPENROUTER_API_KEY=cole-sua-chave-aqui
+PRODUCT_EMBEDDING_MODEL=baai/bge-m3
+```
+
+- `FLASK_SECRET_KEY` assina a sessão do navegador. Sem ela, o Flask gera uma chave a cada inicialização.
+- `CHAT_PROVIDER=openai` também é aceito. Nesse caso, informe um modelo OpenAI compatível com chamadas de ferramentas e saída JSON em `CHAT_MODEL`, além de `OPENAI_API_KEY`. A geração dos embeddings do catálogo continua usando o OpenRouter.
+- `PRODUCT_EMBEDDING_MODEL` é opcional. O padrão é `baai/bge-m3`. A coluna atual exige 1.024 dimensões.
+- `CHAT_PROVIDER=simulated` serve para testar a interface local. Ele apenas repete a mensagem e dispensa a chave de chat. O Compose ainda executa a etapa de embeddings e precisa da chave do OpenRouter se houver vetores pendentes.
+- Se o volume do PostgreSQL já existir, mantenha as credenciais usadas na primeira inicialização ou altere a senha no próprio banco.
+
+### Subir o projeto
+
+Na raiz do repositório:
+
+```bash
+docker compose up -d --build
+docker compose logs -f app
+```
+
+Use `sudo docker compose` se sua instalação exige acesso administrativo ao Docker. Quando o Flask estiver rodando, abra [http://localhost:5000](http://localhost:5000), ou a porta definida em `FLASK_RUN_PORT`, e entre com o e-mail de exemplo preenchido na página.
+
+Na inicialização, o Compose sobe o PostgreSQL com pgvector e importa os CSVs em tabelas ainda inexistentes. Em seguida, o contêiner do app carrega ou gera os embeddings, converte o PDF em `data/políticas_da_loja.md` e só então inicia o Flask. O primeiro build e a primeira conversão podem demorar. O contêiner usa PyTorch para CPU, e o cache dos modelos do Docling fica em um volume. Os vetores também ficam em `data/embeddings_cache`, para serem reaproveitados se o banco for recriado.
+
+Para incorporar mudanças no código, rode `docker compose up -d --build app`. Para encerrar os serviços preservando os volumes, use `docker compose down`.
+
+### Testar a interface sem Docker
+
+Com `uv` instalado e os CSVs em `data/`, defina `CHAT_PROVIDER=simulated` no `.env` e execute:
+
+```bash
+uv run --env-file .env flask --app app run
+```
+
+Esse modo testa o login demonstrativo, o formulário e a sessão. As consultas ao PostgreSQL e as respostas do modelo são exercitadas no fluxo completo via Docker.
+
+### Gerar conversas de exemplo
+
+A pasta [examples](examples/) contém transcrições de conversas com perfis diferentes. Com o serviço `app` em execução, o [gerador](examples/gerar.py) cria novas transcrições usando o Flask, o LangGraph e o modelo configurado:
+
+```bash
+python3 examples/gerar.py
+python3 examples/gerar.py --only 05-compra-para-oficina.md
+```
+
+Acrescente `--sudo` se necessário. Cada cenário usa um cliente distinto, com duas ou três interações, e registra no Markdown o modelo que produziu a saída.
+
+### Testes locais
+
+Com o Markdown do manual em `data/`, rode `uv run --locked python -m unittest discover -s tests`. Os testes exercitam a seleção de ofertas em mais de um turno, o cálculo da compra e a preservação da política de reembolso, usando serviços simulados.
+
+## Decisões técnicas
+
+| Decisão | Justificativa |
+| --- | --- |
+| Flask e HTML com JavaScript | A mesma aplicação entrega a página, mantém a sessão e expõe `POST /api/chat`. O navegador consegue chamar o endpoint da mesma origem com `fetch`, e as chaves ficam no servidor. |
+| LangGraph e loop ReAct | O modelo escolhe ferramentas em um loop limitado e recebe os resultados antes de redigir a resposta. O grafo mantém por sessão o nome e as últimas 12 mensagens, com `InMemorySaver`. |
+| Qwen via OpenRouter | O modelo configurado suporta chamadas de ferramentas e respostas JSON. A API compatível com o SDK da OpenAI permite reaproveitar o cliente para chat e embeddings e manter configurável a escolha do modelo. |
+| PostgreSQL e pgvector | A busca semântica compara o embedding da pergunta com `products.description_embedding`. A consulta também aplica condições exatas de categoria, preço, estoque e `specs`. Listagens, contagens, preços e pedidos usam consultas SQL específicas, com os valores passados como parâmetros. |
+| `baai/bge-m3` para embeddings | O modelo atende consultas em português e produz vetores de 1.024 dimensões. A busca usa o mesmo modelo da indexação. A migração reaproveita vetores associados ao mesmo modelo e ao mesmo texto. |
+| Docling Slim e consulta ao manual por seção | O Docling preserva cabeçalhos do PDF em Markdown. Como o manual é curto e tem seções numeradas, o agente recupera a seção pertinente sem criar um índice vetorial para políticas. A ferramenta de campanhas distingue data de calendário de período registrado no manual. |
+| Persona e verificação de evidências | O prompt inclui o tom da loja, a data de Campo Grande e regras de concisão. O nó final compara o rascunho com os resultados das ferramentas do turno, retira afirmações sem apoio e confere somas e subtrações monetárias a partir de valores nas evidências. Só a resposta revisada entra no histórico. |
+| Simulação de compra | O grafo guarda os IDs dos produtos e as ofertas apresentados. A ferramenta de simulação revalida preço, promoção e estoque, calcula frete e Pix pelo manual e gera os valores exibidos ao cliente. |
+
+As consultas de pedidos e cadastro recebem o ID da sessão do lado do servidor. O modelo escolhe a ferramenta e, quando necessário, o número do pedido. Os contatos retornam mascarados.
+
+O Qwen via OpenRouter foi usado nos testes do protótipo. Para produção, eu avaliaria OpenAI e Google Gemini com métricas de qualidade, latência e custo do atendimento.
+
+## Limitações e próximos passos
+
+- **Identidade e privacidade.** O login aceita apenas o e-mail e foi feito para demonstração com dados de teste. Para uso real, eu adicionaria autenticação verificável, autorização de acesso aos pedidos e regras de retenção e tratamento de dados.
+- **Atualização da base.** A importação cria tabelas uma vez e preserva as existentes. Editar os CSVs e reiniciar o Docker não atualiza o banco. Eu adicionaria uma carga incremental com chaves primárias, relacionamentos, tipos próprios e atualização dos embeddings quando a descrição mudar.
+- **Informações que faltam.** Promoções não têm datas de início e fim. O banco tem previsão de entrega e código de rastreio, porém falta confirmação de recebimento para verificar automaticamente prazos de devolução e garantia. Frete por CEP, eventos de rastreio e abertura de chamados exigem outras integrações.
+- **Ambiguidades do manual.** Há números de WhatsApp diferentes, regras divergentes sobre parcela mínima e nenhuma regra explícita para um pedido metropolitano de exatamente R$ 500. Eu alinharia essas informações na fonte antes de automatizar as respostas correspondentes.
+- **Memória e verificação.** A memória do chat fica em RAM e se perde quando o Flask reinicia. A verificação acrescenta uma chamada ao modelo e ainda pode errar ao interpretar as fontes. Eu adicionaria checkpoints persistentes e uma suíte de avaliação com as conversas de exemplo, fatos esperados, casos sem evidência e métricas de latência.
+- **Operação.** Eu usaria um servidor WSGI para produção, credenciais de leitura separadas para as consultas do chatbot e monitoramento de falhas e custos dos provedores.
+
+## Uso de assistente de código
+
+Usei o **Codex, baseado em GPT-6.2-Sol**, durante o desenvolvimento. O fluxo foi iterativo: discuti as opções com o assistente e escolhi a direção do projeto antes de implementar cada etapa, do esqueleto Flask à memória, ao Docker e às ferramentas de consulta. O Codex inspecionou os CSVs e o manual, escreveu o código e simulou dependências nos testes quando o ambiente de execução não conseguia acessar o Docker ou o OpenRouter.
+
+Também rodei o app e o gerador de exemplos no meu ambiente. Revisamos as transcrições para conferir cálculos, comparar respostas com as fontes e identificar detalhes inventados ou desnecessários. Essa revisão motivou a rodada de verificação. As conversas de exemplo foram respondidas pelo modelo configurado no app via OpenRouter; o Codex ajudou a escrever os cenários e a avaliar as respostas.
