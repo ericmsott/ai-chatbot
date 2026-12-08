@@ -103,6 +103,72 @@ As consultas de pedidos e cadastro recebem o ID da sessão do lado do servidor. 
 
 O Qwen via OpenRouter foi usado nos testes do protótipo. Para produção, eu avaliaria OpenAI e Google Gemini com métricas de qualidade, latência e custo do atendimento.
 
+### Fluxo de uma mensagem
+
+A interface envia a mensagem ao Flask. O servidor recupera a identidade do cliente da sessão e chama o LangGraph com o identificador da conversa. O grafo recupera o histórico e a seleção de produtos. O modelo recebe esse contexto, a persona da loja e a data local.
+
+```mermaid
+flowchart TD
+    user["Cliente envia a mensagem"] --> api["Navegador chama POST /api/chat"]
+    api --> session["Flask valida a sessão e a mensagem"]
+    session --> state["LangGraph recupera o estado da conversa"]
+    state --> model["Modelo recebe a persona, o contexto e as ferramentas"]
+    model --> tool{"Solicitou uma ferramenta?"}
+    tool -->|Sim| execute["Servidor valida os argumentos e executa a consulta"]
+    execute --> evidence["Resultado volta ao modelo e é guardado como evidência do turno"]
+    evidence --> model
+    tool -->|Não| draft["Rascunho da resposta"]
+    draft --> review["Nó final revisa com as evidências do turno"]
+    review --> save["LangGraph salva a resposta e a seleção no estado"]
+    save --> reply["Flask devolve a resposta e a página exibe o texto"]
+```
+
+O ciclo de ferramentas tem até quatro rodadas. Saudações simples têm uma resposta local, e a simulação de compra insere o orçamento calculado pelo código no nó final. [Rota Flask](app.py) · [Grafo](pipeline/graph.py)
+
+### Recuperação no catálogo e no manual
+
+**Busca semântica no catálogo.** Em “Quais violões de náilon em estoque até R$ 1.000 você recomenda?”, o modelo pode chamar `buscar_produtos`. Os filtros determinam quais produtos podem aparecer. O vetor ordena os candidatos pela proximidade com a descrição do que o cliente procura.
+
+```mermaid
+flowchart TD
+    question["Pedido de recomendação com preferências e filtros"] --> tool["buscar_produtos recebe consulta, categoria, preço, estoque e specs"]
+    tool --> embedding["OpenRouter gera o vetor da consulta com BGE-M3"]
+    embedding --> filters["PostgreSQL aplica os filtros ao catálogo"]
+    filters --> ranking["pgvector ordena os produtos elegíveis pela distância cosseno"]
+    ranking --> result["Fichas dos produtos voltam ao modelo como evidência"]
+```
+
+Consultas por nome de um modelo, contagem e ordenação exata por preço usam ferramentas SQL sem gerar um vetor para a pergunta. [Catálogo](pipeline/catalog.py)
+
+**Consulta às políticas.** Em “Posso devolver uma compra online?”, o modelo escolhe a seção de trocas e devoluções. O Docling já converteu o PDF na inicialização. Em cada consulta, a ferramenta lê a seção do Markdown pelos cabeçalhos e entrega o texto ao modelo.
+
+```mermaid
+flowchart TD
+    question["Dúvida sobre devolução, horário ou outra política"] --> model["Modelo identifica o assunto"]
+    model --> tool["consultar_manual recebe o número da seção"]
+    document["Markdown gerado pelo Docling na inicialização"] --> tool
+    tool --> section["Ferramenta lê a seção pelos cabeçalhos"]
+    section --> evidence["Trecho do manual volta ao modelo como evidência"]
+```
+
+Essa recuperação dispensa busca vetorial. Se a pergunta combinar fontes, como o preço de um produto e a regra de entrega, o agente pode consultar o catálogo e o manual no mesmo turno. [Consulta às políticas](pipeline/tools.py)
+
+### Simulação de compra
+
+Quando o cliente pergunta “E se eu levar os dois com frete?”, `simular_compra` pode usar os IDs e as ofertas da seleção guardada no estado. A ferramenta confere os valores no banco e consulta as regras de frete e Pix do manual.
+
+```mermaid
+flowchart TD
+    question["Cliente pede o total da seleção"] --> quote["simular_compra"]
+    state["Produtos e ofertas guardados na conversa"] --> quote
+    quote --> current["Revalida preços, promoções e estoque no PostgreSQL"]
+    current --> rules["Aplica regras de frete e Pix do manual"]
+    rules --> total["Calcula o orçamento em Python"]
+    total --> final["Nó final insere o orçamento na resposta"]
+```
+
+Se uma oferta mudou, o orçamento indica a mudança. Quando a política deixa o valor do frete indefinido, como no caso de exatamente R$ 500, a ferramenta informa a lacuna. [Simulação de compra](pipeline/shopping.py)
+
 ## Limitações e próximos passos
 
 - **Identidade e privacidade.** O login aceita apenas o e-mail e foi feito para demonstração com dados de teste. Para uso real, eu adicionaria autenticação verificável, autorização de acesso aos pedidos e regras de retenção e tratamento de dados.
